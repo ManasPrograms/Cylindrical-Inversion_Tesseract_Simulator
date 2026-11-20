@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cylindrical-Inversion 4D Tesseract Simulator</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<style>
+:root{
+  --bg:#eef1f6; --panel:rgba(255,255,255,.84); --text:#0f172a; --muted:#546174; --line:rgba(15,23,42,.14);
+  --out:#0284a8; --inv:#c01a8a; --sing:#b45309; --x:#0284a8; --y:#059669; --z:#4f46e5; --grid:#c3cbd8;
+  --ui:"Space Grotesk",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace;
+  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0a0e17; --panel:rgba(13,19,33,.82); --text:#e6ebf4; --muted:#8a96ab; --line:rgba(255,255,255,.11);
+    --out:#00e5ff; --inv:#ff2bb8; --sing:#ffd23f; --x:#00e5ff; --y:#34d399; --z:#818cf8; --grid:#1b2436; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0a0e17; --panel:rgba(13,19,33,.82); --text:#e6ebf4; --muted:#8a96ab; --line:rgba(255,255,255,.11);
+  --out:#00e5ff; --inv:#ff2bb8; --sing:#ffd23f; --x:#00e5ff; --y:#34d399; --z:#818cf8; --grid:#1b2436; color-scheme:dark;
+}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:var(--ui);overflow:hidden;user-select:none;-webkit-user-select:none}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+#stage{position:absolute;inset:0;touch-action:none}
+.panel{background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.08)}
+:root[data-theme="dark"] .panel{box-shadow:0 8px 32px rgba(0,0,0,.45)}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+.tag{position:absolute;pointer-events:none;font:700 11px var(--mono);padding:2px 6px;border-radius:4px;background:var(--panel);border:1px solid var(--line);transform:translate(-50%,-50%)}
+.axis-name{font:700 22px var(--ui);color:var(--muted)!important;background:transparent;border:0;padding:0}
+.axis-number{position:absolute;pointer-events:none;transform:translate(-50%,-50%);font:500 10px var(--mono);color:var(--muted);opacity:.9}
+
+/* Top Header & Live Travel Packet HUD */
+#top{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:10px;right:10px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:flex-start;pointer-events:none}
+#top>*{pointer-events:auto}
+#title{padding:10px 14px;max-width:340px}
+#title h1{font-size:15px;margin:0;font-weight:700;letter-spacing:-.01em}
+#title p{font-size:12px;margin:3px 0 0;line-height:1.4}
+#hud{padding:10px 14px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+#hud small{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
+#packet{font:700 21px var(--mono);letter-spacing:-.02em}
+#hud .v{font:700 14px var(--mono)}
+[data-verse="1"]{color:var(--out)} [data-verse="0"]{color:var(--inv)} [data-verse="-"]{color:var(--sing)}
+
+/* Right Side Legend & Displacement Meters */
+#side{position:absolute;top:calc(env(safe-area-inset-top,0px) + 96px);right:10px;width:268px;padding:14px;display:none;font-size:12px}
+#side h2{font-size:13px;margin:0 0 10px}
+.row{display:flex;gap:10px;margin-bottom:10px;line-height:1.4}
+.row b{font:700 11px var(--mono);border:1px solid currentColor;border-radius:5px;padding:1px 6px;height:max-content}
+.meter{margin-top:10px}
+.meter div.l{display:flex;justify-content:space-between;font:500 11px var(--mono);color:var(--muted);margin-bottom:4px}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;position:relative}
+.bar i{position:absolute;top:0;left:0;display:block;height:100%;width:0;border-radius:3px;transition:background-color .15s}
+.bar .mid{position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--muted);opacity:.45}
+
+/* Bottom Control Deck */
+#deck{position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);display:flex;justify-content:center;pointer-events:none}
+#deck .panel{pointer-events:auto;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;max-width:1100px;width:100%}
+.grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center}
+button{font:500 12.5px var(--ui);color:var(--text);background:transparent;border:1px solid var(--line);border-radius:10px;padding:7px 11px;cursor:pointer;min-height:36px;transition:border-color .15s,background-color .15s}
+button:hover{border-color:var(--muted)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--out);outline-offset:2px}
+button[aria-pressed="true"]{border-color:currentColor;background:color-mix(in srgb,currentColor 14%,transparent)}
+#bx{color:var(--x)} #by{color:var(--y)} #bz{color:var(--z)}
+#bx,#by,#bz{font-family:var(--mono);font-weight:700}
+.ctl{color:var(--text)} .ctl[aria-pressed="true"]{color:var(--out)}
+label.s{display:flex;gap:7px;align-items:center;font-size:12px;color:var(--muted)}
+input[type=range]{accent-color:var(--out);width:84px;height:24px;cursor:pointer}
+#scrub{width:136px}
+
+#hint{position:absolute;left:12px;top:calc(env(safe-area-inset-top,0px) + 98px);max-width:235px;line-height:1.45;font-size:11px;color:var(--muted);pointer-events:none;display:none}
+@media (min-width:880px){#side{display:block}#hint{display:block}}
+@media (max-width:540px){#title p{display:none}#scrub{width:105px}#packet{font-size:18px}}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div class="tag axis-name" id="t-px">X</div><div class="tag axis-name" id="t-nx" style="opacity:.45">−X</div>
+<div class="tag axis-name" id="t-py">Y</div><div class="tag axis-name" id="t-ny" style="opacity:.45">−Y</div>
+<div class="tag axis-name" id="t-pz">Z</div><div class="tag axis-name" id="t-nz" style="opacity:.45">−Z</div>
+<div class="tag" id="t-o" style="color:var(--sing)">O₀</div>
+<div class="axis-number" id="n-zp10">10</div><div class="axis-number" id="n-zp5">5</div>
+<div class="axis-number" id="n-zn5">−5</div><div class="axis-number" id="n-zn10">−10</div>
+
+<header id="top">
+  <div id="title" class="panel">
+    <h1>Cylindrical-inversion tesseract</h1>
+    <p class="muted">A 4D hypercube rotates through one of three cylindrical axis channels, turning its inner core inside out.</p>
+  </div>
+  <div id="hud" class="panel" aria-live="off">
+    <div>
+      <small>Live travel packet</small>
+      <div id="packet" data-verse="1">(+1.00, +1.00, +1.00)[1]</div>
+    </div>
+    <div>
+      <small>Active conduit</small>
+      <div id="hud-ch" class="v">Cx</div>
+    </div>
+    <div>
+      <small>Verse state</small>
+      <div id="hud-verse" class="v" data-verse="1">Inverse [1]</div>
+      <small id="hud-dir" style="margin:2px 0 0">folding away from centre</small>
+    </div>
+  </div>
+</header>
+
+<aside id="side" class="panel">
+  <h2>Reading the packet <span class="mono muted" style="font-weight:500">(x, y, z)[v]</span></h2>
+  <div class="row" style="color:var(--out)"><b>[1]</b><span><strong>Inverse.</strong> <span class="muted">Exterior shell; folding away from O₀.</span></span></div>
+  <div class="row" style="color:var(--sing)"><b>[-]</b><span><strong>Singularity.</strong> <span class="muted">Inflection at O₀; fold rate reverses.</span></span></div>
+  <div class="row" style="color:var(--inv)"><b>[0]</b><span><strong>Reverse.</strong> <span class="muted">Hollow interior core; folding inward.</span></span></div>
+  <p class="muted" style="margin:0 0 4px;line-height:1.4">Tracks the highlighted vertex. The bipolar meter fills right during Inverse expansion and left during Reverse contraction.</p>
+  <div class="meter">
+    <div class="l"><span>Radial displacement from O₀</span><span id="vx">0%</span></div>
+    <div class="bar"><i id="mx" style="background:var(--out)"></i></div>
+  </div>
+  <div class="meter">
+    <div class="l"><span>Bipolar fold rate</span><span id="vy">0.00</span></div>
+    <div class="bar"><span class="mid"></span><i id="my"></i></div>
+  </div>
+</aside>
+
+<div id="hint">Drag to orbit, scroll to zoom.<br>XYZ axes: X/Y on the grid, Z vertical.<br>Keys: <span class="mono">X Y Z</span> switch conduit, <span class="mono">Space</span> pauses, <span class="mono">R</span> resets camera.</div>
+
+<div id="deck"><div class="panel">
+  <div class="grp" role="group" aria-label="Inversion conduit">
+    <button id="bx" data-axis="x" aria-pressed="true">Cx</button>
+    <button id="by" data-axis="y" aria-pressed="false">Cy</button>
+    <button id="bz" data-axis="z" aria-pressed="false">Cz</button>
+  </div>
+  <div class="grp">
+    <button id="bpause" class="ctl">Pause</button>
+    <button id="bloop" class="ctl" aria-pressed="true">Auto-cycle on</button>
+    <button id="bproj" class="ctl" aria-pressed="true">Perspective</button>
+    <button id="breset" class="ctl" title="Reset camera view (R)">Reset view</button>
+    <button id="btheme" class="ctl" title="Toggle light or dark theme">Theme</button>
+  </div>
+  <label class="s">Phase <input id="scrub" type="range" min="0" max="360" step="1" value="0" aria-label="Loop phase in degrees"><span id="deg" class="mono" style="width:34px">0°</span></label>
+  <label class="s">Speed <input id="speed" type="range" min="0.1" max="2.5" step="0.1" value="1"><span id="spv" class="mono" style="width:30px">1.0×</span></label>
+</div></div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// <math>
+// Pure 4D-to-3D cylindrical-inversion mathematics decoupled from DOM/Three.js
+const TAU = Math.PI * 2, D4 = 3.2, W_SCALE = 1.25, PK = 15, H = 0.01;
+const V4 = [];
+for (let i = 0; i < 16; i++) {
+  V4.push({ x: i & 1 ? 1 : -1, y: i & 2 ? 1 : -1, z: i & 4 ? 1 : -1, w: i & 8 ? 1 : -1 });
+}
+const _t = [0, 0, 0, 0];
+
+// Rotate vertex i in the (axis, W) 4D plane by phase p, then project into 3D
+function proj(i, a, p, persp, o) {
+  const v = V4[i], c = v[a], cs = Math.cos(p), sn = Math.sin(p);
+  const ra = c * cs - v.w * sn;
+  const w = c * sn + v.w * cs;
+  const f = persp ? D4 / (D4 - w * W_SCALE) : 1;
+  o[0] = (a === 'y' ? ra : v.y) * f; // Cy runs left to right
+  o[1] = (a === 'z' ? ra : v.z) * f; // Cz is the vertical axis
+  o[2] = (a === 'x' ? ra : v.x) * f; // Cx runs toward the viewer
+  o[3] = w;
+}
+
+// Radial distance from origin O₀
+const dist = (i, a, p, persp) => {
+  proj(i, a, p, persp, _t);
+  return Math.hypot(_t[0], _t[1], _t[2]);
+};
+
+// Radial fold rate: positive when expanding outward (Inverse), negative when contracting inward (Reverse)
+const rate = (i, a, p, persp) => (dist(i, a, p + H, persp) - dist(i, a, p - H, persp)) / (2 * H);
+
+// Verse state tag [1], [-], or [0] derived from radial fold velocity
+const verse = (r, rm) => (r > 0.09 * rm ? '1' : r < -0.09 * rm ? '0' : '-');
+
+// Precompute radial min/max displacement and peak fold rate for normalization
+function span(a, persp) {
+  let lo = 1e9, hi = 0, rm = 0;
+  for (let k = 0; k < 720; k++) {
+    const p = (k / 720) * TAU;
+    const d = dist(PK, a, p, persp);
+    lo = Math.min(lo, d);
+    hi = Math.max(hi, d);
+    rm = Math.max(rm, Math.abs(rate(PK, a, p, persp)));
+  }
+  return { lo, hi, rm };
+}
+const RNG = [span('x', false), span('x', true)];
+// </math>
+
+const NAMES = { x: 'Cx', y: 'Cy', z: 'Cz' };
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DEFAULT_CAM = new THREE.Vector3(14, 10, 16);
+
+const S = { axis: 'x', auto: true, paused: reduce, persp: true, speed: 1, phase: 0 };
+const C = {
+  out: new THREE.Color(), inv: new THREE.Color(), sing: new THREE.Color(),
+  x: new THREE.Color(), y: new THREE.Color(), z: new THREE.Color()
+};
+
+// ---- Three.js Scene & Camera ----
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.copy(DEFAULT_CAM);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+$('stage').appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+Object.assign(controls, {
+  enableDamping: true,
+  dampingFactor: 0.06,
+  minDistance: 2.5,
+  maxDistance: 36
+});
+
+// ---- Volumetric Cylindrical Conduits (Cx, Cy, Cz) ----
+const conduits = {};
+function makeConduit(axis) {
+  const g = new THREE.Group();
+  const shellMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false });
+  const coreMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.35 });
+  const ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, side: THREE.DoubleSide });
+
+  // Outer Inverse shell & inner Reverse filament
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 9, 24, 1, true), shellMat));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 9, 10), coreMat));
+
+  // End-cap and intermediate structural rings at ±4.5 and ±2.25
+  const ringGeo = new THREE.RingGeometry(0.145, 0.165, 24);
+  [-4.5, -2.25, 2.25, 4.5].forEach(yOff => {
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = yOff;
+    g.add(ring);
+  });
+
+  if (axis === 'y') g.rotation.z = -Math.PI / 2;
+  if (axis === 'x') g.rotation.x = Math.PI / 2;
+  scene.add(g);
+  conduits[axis] = { shellMat, coreMat, ringMat };
+}
+['x', 'y', 'z'].forEach(makeConduit);
+
+// Central Origin Node O₀ & Singularity Halo
+const origin = new THREE.Mesh(
+  new THREE.SphereGeometry(0.18, 24, 24),
+  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92 })
+);
+const halo = new THREE.Mesh(
+  new THREE.SphereGeometry(0.32, 24, 24),
+  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.18 })
+);
+scene.add(origin, halo);
+let grid;
+
+// ---- Conventional XYZ coordinate frame ----
+// Three.js uses Y as its up direction. The simulator's displayed convention is
+// X -> world Z, Y -> world X, and Z -> world Y, so Z remains vertical.
+const axisGroup = new THREE.Group();
+scene.add(axisGroup);
+const axisLineMat = new THREE.LineBasicMaterial({ color: 0x89919f, transparent: true, opacity: 0.88 });
+const axisTickMat = new THREE.LineBasicMaterial({ color: 0x89919f, transparent: true, opacity: 0.58 });
+const axisArrows = [];
+function addAxisLine(start, end, material) {
+  const geometry = new THREE.BufferGeometry().setFromPoints([start, end]);
+  const line = new THREE.Line(geometry, material);
+  axisGroup.add(line);
+  return line;
+}
+function addTick(a, n, halfLength) {
+  const v = Math.abs(n);
+  if (a === 'x') addAxisLine(new THREE.Vector3(-halfLength, 0, n), new THREE.Vector3(halfLength, 0, n), axisTickMat);
+  if (a === 'y') addAxisLine(new THREE.Vector3(n, 0, -halfLength), new THREE.Vector3(n, 0, halfLength), axisTickMat);
+  if (a === 'z') addAxisLine(new THREE.Vector3(-halfLength, n, 0), new THREE.Vector3(halfLength, n, 0), axisTickMat);
+}
+function addAxisArrow(direction, start) {
+  const arrow = new THREE.ArrowHelper(direction, start, 0.72, 0x89919f, 0.42, 0.26);
+  axisGroup.add(arrow);
+  axisArrows.push(arrow);
+}
+function buildStandardAxes() {
+  const extent = 10;
+  // X and Y lie in the grid plane; Z is the upright axis.
+  addAxisLine(new THREE.Vector3(0, 0, -extent), new THREE.Vector3(0, 0, extent - 0.55), axisLineMat);
+  addAxisLine(new THREE.Vector3(-extent, 0, 0), new THREE.Vector3(extent - 0.55, 0, 0), axisLineMat);
+  addAxisLine(new THREE.Vector3(0, -extent, 0), new THREE.Vector3(0, extent - 0.55, 0), axisLineMat);
+  addAxisArrow(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, extent - 0.72)); // +X
+  addAxisArrow(new THREE.Vector3(1, 0, 0), new THREE.Vector3(extent - 0.72, 0, 0)); // +Y
+  addAxisArrow(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, extent - 0.72, 0)); // +Z
+
+  // Fine one-unit ticks, with longer marks at 5 and 10.
+  for (let n = -extent; n <= extent; n++) {
+    if (n === 0) continue;
+    const major = Math.abs(n) % 5 === 0;
+    const half = major ? 0.19 : 0.085;
+    addTick('x', n, half);
+    addTick('y', n, half);
+    addTick('z', n, half);
+  }
+}
+buildStandardAxes();
+
+// ---- Tesseract Vertices, Edges & Tracked Packet Highlight ----
+const EDGES = [];
+for (let i = 0; i < 16; i++) {
+  for (let j = i + 1; j < 16; j++) {
+    const d = i ^ j;
+    if (d === 1 || d === 2 || d === 4 || d === 8) {
+      EDGES.push({ a: i, b: j, strut: d === 8 });
+    }
+  }
+}
+
+const dotGeo = new THREE.SphereGeometry(0.065, 16, 16);
+const dots = V4.map(() => {
+  const m = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial());
+  scene.add(m);
+  return m;
+});
+
+// Highlight halo ring around the tracked primary vertex (PK = 15)
+const trackerHalo = new THREE.Mesh(
+  new THREE.SphereGeometry(0.16, 18, 18),
+  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.28 })
+);
+scene.add(trackerHalo);
+
+const pos = new Float32Array(EDGES.length * 6);
+const col = new Float32Array(EDGES.length * 6);
+const eg = new THREE.BufferGeometry();
+eg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+eg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+const edgeLines = new THREE.LineSegments(
+  eg,
+  new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 })
+);
+edgeLines.frustumCulled = false;
+scene.add(edgeLines);
+
+// Reused per-frame math buffers
+const P = V4.map(() => new THREE.Vector3());
+const vc = V4.map(() => new THREE.Color());
+const tmp = new THREE.Color();
+const T4 = [0, 0, 0, 0];
+
+// ---- Theme System ----
+function applyTheme() {
+  const bg = css('--bg');
+  scene.background = new THREE.Color(bg);
+  scene.fog = new THREE.FogExp2(new THREE.Color(bg), 0.03);
+  ['out', 'inv', 'sing', 'x', 'y', 'z'].forEach(k => C[k].set(css('--' + k)));
+  ['x', 'y', 'z'].forEach(a => {
+    conduits[a].shellMat.color.copy(C[a]);
+    conduits[a].coreMat.color.copy(C[a]);
+    conduits[a].ringMat.color.copy(C[a]);
+  });
+  origin.material.color.copy(C.sing);
+  halo.material.color.copy(C.sing);
+  if (grid) {
+    scene.remove(grid);
+    grid.geometry.dispose();
+    grid.material.dispose();
+  }
+  grid = new THREE.GridHelper(20, 40, new THREE.Color(css('--grid')), new THREE.Color(css('--grid')));
+  grid.position.y = 0;
+  scene.add(grid);
+  const axisColor = css('--muted');
+  axisLineMat.color.set(axisColor);
+  axisTickMat.color.set(axisColor);
+  axisArrows.forEach(arrow => {
+    arrow.line.material.color.set(axisColor);
+    arrow.cone.material.color.set(axisColor);
+  });
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+applyTheme();
+
+// ---- Per-Frame Update ----
+const el = {
+  pk: $('packet'), ch: $('hud-ch'), vs: $('hud-verse'), dir: $('hud-dir'),
+  vx: $('vx'), vy: $('vy'), mx: $('mx'), my: $('my')
+};
+const LABEL = { '1': 'Inverse [1]', '0': 'Reverse [0]', '-': 'Singularity [-]' };
+const DIR = { '1': 'folding away from centre', '0': 'folding toward centre', '-': 'fold rate reverses' };
+
+function update(nowSec) {
+  const p = S.phase, a = S.axis, pr = S.persp, R = RNG[+pr];
+  const rPk = dist(PK, a, p, pr);
+  const ratePk = rate(PK, a, p, pr);
+  const tag = verse(ratePk, R.rm);
+
+  // Radial normalization [0..1] and singularity pulse near O₀
+  const u = Math.min(1, Math.max(0, (rPk - R.lo) / (R.hi - R.lo)));
+  const near = (1 - u) * (1 - u);
+  origin.scale.setScalar(1 + near * 0.75);
+  halo.scale.setScalar(1 + near * 1.45);
+  halo.material.opacity = 0.16 + near * 0.36;
+
+  // Gentle pulse on active conduit
+  const pulse = 0.5 + 0.5 * Math.sin(nowSec * 3.5);
+  conduits[a].shellMat.opacity = 0.22 + pulse * 0.08;
+  conduits[a].ringMat.opacity = 0.45 + pulse * 0.25;
+
+  // Update all 16 tesseract vertices
+  for (let i = 0; i < 16; i++) {
+    proj(i, a, p, pr, T4);
+    P[i].set(T4[0], T4[1], T4[2]);
+    const r = rate(i, a, p, pr);
+    const sat = Math.min(1, Math.max(0, Math.abs(r) / R.rm - 0.09) / 0.25);
+    vc[i].copy(C.sing).lerp(r >= 0 ? C.out : C.inv, sat);
+    dots[i].position.copy(P[i]);
+    dots[i].material.color.copy(vc[i]);
+    dots[i].scale.setScalar(i === PK ? 1.85 : 0.9);
+  }
+
+  // Update tracker halo on PK
+  trackerHalo.position.copy(P[PK]);
+  trackerHalo.material.color.copy(vc[PK]);
+
+  // Update 32 tesseract edges (dimmer 4D struts keep inner/outer cubes distinct)
+  for (let e = 0; e < EDGES.length; e++) {
+    const { a: ia, b: ib, strut } = EDGES[e];
+    const k = e * 6;
+    const m = strut ? 0.48 : 1;
+    pos[k] = P[ia].x; pos[k + 1] = P[ia].y; pos[k + 2] = P[ia].z;
+    pos[k + 3] = P[ib].x; pos[k + 4] = P[ib].y; pos[k + 5] = P[ib].z;
+    tmp.copy(vc[ia]).multiplyScalar(m); col[k] = tmp.r; col[k + 1] = tmp.g; col[k + 2] = tmp.b;
+    tmp.copy(vc[ib]).multiplyScalar(m); col[k + 3] = tmp.r; col[k + 4] = tmp.g; col[k + 5] = tmp.b;
+  }
+  eg.attributes.position.needsUpdate = true;
+  eg.attributes.color.needsUpdate = true;
+
+  // Update HUD & Side Meters
+  const f2 = n => (n >= 0 ? '+' : '') + n.toFixed(2);
+  el.pk.textContent = `(${f2(P[PK].z)}, ${f2(P[PK].x)}, ${f2(P[PK].y)})[${tag}]`;
+  el.pk.dataset.verse = el.vs.dataset.verse = tag;
+  el.vs.textContent = LABEL[tag];
+  el.dir.textContent = DIR[tag];
+
+  el.vx.textContent = Math.round(u * 100) + '%';
+  el.vy.textContent = f2(ratePk);
+  el.mx.style.width = (u * 100) + '%';
+  el.mx.style.background = tag === '-' ? 'var(--sing)' : ratePk >= 0 ? 'var(--out)' : 'var(--inv)';
+
+  const w = Math.min(1, Math.abs(ratePk) / R.rm) * 50;
+  el.my.style.width = w + '%';
+  el.my.style.left = (ratePk >= 0 ? 50 : 50 - w) + '%';
+  el.my.style.background = tag === '-' ? 'var(--sing)' : ratePk >= 0 ? 'var(--out)' : 'var(--inv)';
+
+  const deg = Math.round((p / TAU) * 360) % 360;
+  $('deg').textContent = deg + '°';
+  if (!scrubbing) $('scrub').value = deg;
+}
+
+// ---- Interactive Controls & Keyboard Shortcuts ----
+let scrubbing = false;
+function selectAxis(a) {
+  S.axis = a;
+  S.phase = 0;
+  ['x', 'y', 'z'].forEach(k => {
+    $('b' + k).setAttribute('aria-pressed', k === a);
+    conduits[k].shellMat.opacity = k === a ? 0.25 : 0.07;
+    conduits[k].coreMat.opacity = k === a ? 0.78 : 0.22;
+    conduits[k].ringMat.opacity = k === a ? 0.55 : 0.14;
+  });
+  el.ch.textContent = NAMES[a];
+}
+
+function setPaused(v) {
+  S.paused = v;
+  $('bpause').textContent = v ? 'Resume' : 'Pause';
+  $('bpause').setAttribute('aria-pressed', v);
+}
+
+function resetCamera() {
+  camera.position.copy(DEFAULT_CAM);
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const isDark = root.dataset.theme === 'dark' ||
+    (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+  root.dataset.theme = isDark ? 'light' : 'dark';
+  applyTheme();
+}
+
+document.querySelectorAll('[data-axis]').forEach(b => b.addEventListener('click', () => selectAxis(b.dataset.axis)));
+$('bpause').onclick = () => setPaused(!S.paused);
+$('bloop').onclick = e => {
+  S.auto = !S.auto;
+  e.currentTarget.setAttribute('aria-pressed', S.auto);
+  e.currentTarget.textContent = S.auto ? 'Auto-cycle on' : 'Auto-cycle off';
+};
+$('bproj').onclick = e => {
+  S.persp = !S.persp;
+  e.currentTarget.setAttribute('aria-pressed', S.persp);
+  e.currentTarget.textContent = S.persp ? 'Perspective' : 'Flat';
+};
+$('breset').onclick = resetCamera;
+$('btheme').onclick = toggleTheme;
+$('speed').oninput = e => {
+  S.speed = +e.target.value;
+  $('spv').textContent = S.speed.toFixed(1) + '×';
+};
+$('scrub').addEventListener('input', e => {
+  scrubbing = true;
+  setPaused(true);
+  S.phase = (+e.target.value / 360) * TAU;
+});
+$('scrub').addEventListener('change', () => { scrubbing = false; });
+
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if ('xyz'.includes(k) && k.length === 1) selectAxis(k);
+  if (k === 'r') resetCamera();
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (!e.repeat) setPaused(!S.paused);
+  }
+});
+addEventListener('keyup', e => {
+  if (e.key === ' ' && e.target.tagName !== 'INPUT') e.preventDefault();
+});
+
+// ---- 3D-to-2D Axis Labels ----
+const anchors = [
+  ['t-px', 0, 0, 10.55], ['t-nx', 0, 0, -10.25],
+  ['t-py', 10.55, 0, 0], ['t-ny', -10.25, 0, 0],
+  ['t-pz', 0, 10.55, 0], ['t-nz', 0, -10.25, 0],
+  ['t-o', 0, -0.42, 0],
+  ['n-zp10', -0.32, 10, 0], ['n-zp5', -0.32, 5, 0],
+  ['n-zn5', -0.32, -5, 0], ['n-zn10', -0.32, -10, 0]
+].map(([id, x, y, z]) => ({ el: $(id), v: new THREE.Vector3(x, y, z), p: new THREE.Vector3() }));
+
+function placeLabels() {
+  const hw = innerWidth / 2, hh = innerHeight / 2;
+  for (const t of anchors) {
+    t.p.copy(t.v).project(camera);
+    if (t.p.z > 1) {
+      t.el.style.display = 'none';
+      continue;
+    }
+    t.el.style.display = '';
+    t.el.style.left = (t.p.x * hw + hw) + 'px';
+    t.el.style.top = (-t.p.y * hh + hh) + 'px';
+  }
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---- Main Animation Loop ----
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  if (!S.paused) {
+    S.phase += dt * 1.15 * S.speed;
+    if (S.phase >= TAU) {
+      S.phase -= TAU;
+      if (S.auto) selectAxis({ x: 'y', y: 'z', z: 'x' }[S.axis]);
+    }
+  }
+  update(now / 1000);
+  controls.update();
+  placeLabels();
+  renderer.render(scene, camera);
+}
+
+selectAxis('x');
+setPaused(S.paused);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
